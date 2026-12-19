@@ -157,12 +157,17 @@ export function renderSnapshot({ asOf, windows, catalog, npm }) {
   const unlisted = [];
   for (const row of catalog) {
     const signals = usageSignals(row.analytics);
-    if (!row.listed || !signals) {
+    if (!row.listed) {
       unlisted.push(row.name);
       header.push(`| ${row.name} | não listada | — | — | — | — | — |`);
       continue;
     }
     const estado = row.status && row.status !== "active" ? `listada (${row.status})` : "listada";
+    if (!signals) {
+      header.push(`| ${row.name} | ${estado} | — | — | — | ${cell(row.maturity)} | — |`);
+      gaps.push(`- ${row.name}: listada, sem tool_analytics no catálogo.`);
+      continue;
+    }
     header.push(
       `| ${row.name} | ${estado} | ${cell(signals.mau)} | ${cell(signals.downloads)} | ${cell(signals.rating)} | ${cell(row.maturity)} | ${signals.label} |`,
     );

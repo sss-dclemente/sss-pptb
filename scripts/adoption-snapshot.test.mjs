@@ -156,3 +156,26 @@ test("collectSnapshot uses injected public readers and invents nothing", async (
   assert.match(markdown, /1\/3 \(rating\)/);
   assert.match(markdown, /Ainda fora do catálogo: Solution XRay, EnvVar & ConnRef Matrix/);
 });
+
+test("a listed tool with no analytics stays listed", () => {
+  const markdown = renderSnapshot({
+    asOf: "2026-10-13",
+    windows: monthWindows("2026-10-13"),
+    catalog: [
+      {
+        name: "Solution XRay",
+        listed: true,
+        status: "active",
+        maturity: "unverified",
+        analytics: null,
+      },
+      { name: "Access Checker", listed: false, status: null, maturity: null, analytics: null },
+    ],
+    npm: [{ npm: "@simplesmoothsafe/pptb-solution-xray", latest: "1.2.1", counts: [1, 1] }],
+  });
+  assert.match(markdown, /\| Solution XRay \| listada \| — \| — \| — \| unverified \| — \|/);
+  assert.match(markdown, /Solution XRay: listada, sem tool_analytics no catálogo/);
+  assert.match(markdown, /Ainda fora do catálogo: Access Checker/);
+  assert.doesNotMatch(markdown, /Ainda fora do catálogo:.*Solution XRay/);
+  assert.doesNotMatch(markdown, /\| Solution XRay \| não listada \|/);
+});
