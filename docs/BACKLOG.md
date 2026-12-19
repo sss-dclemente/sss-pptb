@@ -2,7 +2,7 @@
 
 Not built. Ordered by expected value. v1 = offline zip analysis only.
 
-## v1.1 — Live mode (zip vs environment)
+## v1.1 — Live mode (zip vs environment) — done, unreleased (ExportSolution result shape not yet verified against a live environment; Extras open)
 
 Goal: pre-import check without leaving ToolBox. Pick a connection, pull the deployed solution, run the same pipeline, diff against the zip you are about to import.
 
@@ -14,12 +14,14 @@ Flow:
 5. Pre-import report = *Compare* (env → zip) + *Upgrade risk* with env as baseline. One button: "Check zip against environment".
 
 Extras once live:
-- Resolve the zip's `MissingDependencies` against the environment: query `solutioncomponent` / `dependency` tables (or `RetrieveMissingDependencies` via `execute`) to turn "declared missing" into "actually missing here".
+- ~~Resolve the zip's `MissingDependencies` against the environment~~ done (2026-11-27, unreleased): Inventory card *Check in <env>*, one read-only lookup per required component (`src/xray/deps-live.ts`). `RetrieveMissingDependencies` not used: it needs the solution already in the target.
 - Use `dataverseAPI.getImportJobStatus` after a `deploySolution` triggered elsewhere (see post-import tab).
 
 Risks: ExportSolution on large solutions takes minutes and returns tens of MB over IPC; add a spinner and size warning. Managed export of an unmanaged solution needs `Managed: true`.
 
-## v1.1 — Post-import tab (importjob viewer)
+## v1.1 — Post-import tab (importjob viewer) — done
+
+- [x] Built: offline file / paste and live `importjobs` source, failures-first table, counts per type, top error codes, JSON/CSV export, links to the loaded zip's inventory. Live source not yet verified against a live environment.
 
 Goal: replace reading `importjob.data` XML by hand.
 
@@ -34,25 +36,16 @@ Merge with XRay: highlight importjob failures against the zip's inventory (same 
 ## Smaller items
 
 - Deployment settings scaffold: export `deploymentSettings.json` skeleton (connection references + environment variables found in the zip) for `pac solution import --settings-file`.
-- Compare: option to ignore version-only changes in forms/views (needs form XML hashing rather than counts).
-- Inventory: parse `Workflows/*.json` for flow triggers and connector list; parse `PluginAssemblies` folder for DLL sizes.
-- Inventory: itemise collections currently only counted (`Templates`, `EntityMaps`, `customapis`, `EntityDataProviders`).
+- ~~Compare: option to ignore version-only changes in forms/views~~ — done: per-form / per-view XML fingerprint, *Ignore version-only changes* strips `IntroducedVersion`.
+- [x] Inventory: parse `Workflows/*.json` for flow triggers and connector list.
+- [x] Inventory: parse `PluginAssemblies` folder for DLL sizes.
+- [x] Inventory: itemise `Templates`, `EntityMaps`, `EntityDataProviders` (were excluded, not counted).
+- Inventory: itemise `customapis` (currently excluded from the inventory).
 - Install order: when the same unique name is loaded twice, prefer the highest version instead of first loaded.
-- Risk: user-editable weights (settings API `toolboxAPI.settings`) and a "why" popover per factor.
 - Persist last-used tab and diff options via `toolboxAPI.settings`.
 - Real screenshots for README; request Verified badge after v1.0.0 and 10 MAU.
 - Inter-tool invocation (`pptb.config.json`): accept a zip path as prefill so other SSS tools can hand over a solution.
 
-## RetrieveUserPrivileges understates team-inherited depth (fixed in 0.1.6)
+## Removed tools (2026-11-18)
 
-`fetchUserPrivileges` backed the `platform` column in **table mode**, and table mode displays `platformDepth ?? bestDepth` as the answer. Per the Web API reference for [RetrieveUserPrivileges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/retrieveuserprivileges):
-
-> For privileges that the user inherits through their team membership, this function only returns the **Basic** (user-level) depth, regardless of the actual depth granted by the team's security roles.
-
-So table mode reported Basic where the effective depth was Local, Deep or Global, for exactly the "user with a mix of direct role + team role" case `docs/RELEASE.md` asks to test. Record mode was never affected: it uses `RetrievePrincipalAccess`, computed per record.
-
-Replaced with [RetrieveUserPrivilegeByPrivilegeName](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/retrieveuserprivilegebyprivilegename), which returns the real effective depth including team roles. It resolves one privilege per call, so the tool asks only for the eight rights of the table being checked rather than every privilege in the environment, and caches per user and privilege. A right with no privilege for the table, such as Assign or Share on an organization-owned table, has no definition to ask about and is skipped.
-
-`RetrieveUserSetOfPrivilegesByNames` would do the same in a single call, but its parameter is a `Collection(Edm.String)` and the host serializes arrays as JSON without a collection branch. Given PPTB-NOTES §12, that serialization needs verifying against a live environment before it is worth the change; `PrivilegeName` is an `Edm.String`, which the host provably handles.
-
-The e2e mock previously returned team-derived privileges at their real depth, so the existing "table-level Share Local via team" assertion passed while a real environment would have shown Basic. It now models `RetrieveUserPrivileges` faithfully, defect included, and asserts the tool never calls it. Against the old implementation the suite fails four assertions, two of them on the depth itself.
+Access Checker, Dependency Cleaner, Offboarding Wizard and Audit Config Matrix were removed from this repo; their npm packages are deprecated and the last published versions remain installable. The Access Checker `RetrieveUserPrivileges` team-depth finding that lived here moved to [PPTB-NOTES.md](PPTB-NOTES.md) §14.

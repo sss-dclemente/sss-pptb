@@ -49,20 +49,20 @@ ${attrs.map(([a, t]) => `        <attribute PhysicalName="${a}"><Type>${t}</Type
       <SavedQueries><savedqueries>${"<savedquery><savedqueryid>{1}</savedqueryid></savedquery>".repeat(views)}</savedqueries></SavedQueries>
     </Entity>`;
 
-const customizationsXml = ({ entities = "", workflows = "", extra = "" }) => `<?xml version="1.0" encoding="utf-8"?>
+const customizationsXml = ({ entities = "", workflows = "", extra = "", templates = "", entityMaps = "", dataProviders = "" }) => `<?xml version="1.0" encoding="utf-8"?>
 <ImportExportXml version="9.2.24" SolutionPackageVersion="9.2" languagecode="1033" generatedBy="CrmLive">
   <Entities>${entities}
   </Entities>
   <Roles><Role name="SSS User" id="{aaa}" /></Roles>
   <Workflows>${workflows}</Workflows>
   <FieldSecurityProfiles />
-  <Templates />
-  <EntityMaps />
+  <Templates>${templates}</Templates>
+  <EntityMaps>${entityMaps}</EntityMaps>
   <EntityRelationships />
   <OrganizationSettings />
   <optionsets><optionset Name="sss_status" localizedName="Status" /></optionsets>
   <CustomControls />
-  <EntityDataProviders />
+  <EntityDataProviders>${dataProviders}</EntityDataProviders>
   ${extra}
   <Languages><Language>1033</Language></Languages>
 </ImportExportXml>`;
@@ -72,7 +72,12 @@ const flowWf = (id, name, refs) => `
       <JsonFileName>/Workflows/${name}-${id}.json</JsonFileName>
       <Type>1</Type><Category>5</Category><PrimaryEntity>none</PrimaryEntity>
     </Workflow>`;
-const flowJson = (refs) => JSON.stringify({ properties: { connectionReferences: Object.fromEntries(refs.map((r, i) => [`shared_${i}`, { connection: { connectionReferenceLogicalName: r } }])) } });
+const flowJson = (refs) => JSON.stringify({
+  properties: {
+    connectionReferences: Object.fromEntries(refs.map((r, i) => [`shared_office365_${i}`, { connection: { connectionReferenceLogicalName: r }, api: { name: "shared_office365" } }])),
+    definition: { triggers: { When_a_row_is_added: { type: "OpenApiConnectionWebhook", inputs: { host: { apiId: "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps", operationId: "SubscribeWebhookTrigger" } } } } },
+  },
+});
 
 async function zip(files) {
   const z = new JSZip();
@@ -91,11 +96,15 @@ const solA1 = await zip({
   "customizations.xml": customizationsXml({
     entities: entity("sss_project", "Project", [["sss_name", "nvarchar"], ["sss_budget", "money"]]) + entity("account", "Account", [["sss_tier", "picklist"]], 2, 3),
     workflows: flowWf(FLOW_ID, "NotifyPM", []),
+    templates: `<Template><Title>Account Summary</Title><AssociatedEntityTypeCode>account</AssociatedEntityTypeCode><FileName>/Templates/AccountSummary.docx</FileName></Template>`,
+    entityMaps: `<EntityMap><EntitySource>account</EntitySource><EntityTarget>contact</EntityTarget><AttributeMaps><AttributeMap><AttributeSource>name</AttributeSource><AttributeTarget>sss_name</AttributeTarget></AttributeMap></AttributeMaps></EntityMap>`,
+    dataProviders: `<EntityDataProvider Name="SSS SQL Provider"><DataSourceLogicalName>sss_sqlsource</DataSourceLogicalName></EntityDataProvider>`,
     extra: `<environmentvariabledefinitions><environmentvariabledefinition schemaname="sss_apikey"><displayname>API Key</displayname><type>100000005</type></environmentvariabledefinition></environmentvariabledefinitions>
-    <SolutionPluginAssemblies><PluginAssembly FullName="SSS.Plugins, Version=1.0.0.0, Culture=neutral, PublicKeyToken=abc" /></SolutionPluginAssemblies>
+    <SolutionPluginAssemblies><PluginAssembly FullName="SSS.Plugins, Version=1.0.0.0, Culture=neutral, PublicKeyToken=abc"><FileName>/PluginAssemblies/SSSPlugins-1A2B/SSSPlugins.dll</FileName></PluginAssembly></SolutionPluginAssemblies>
     <SdkMessageProcessingSteps><SdkMessageProcessingStep Name="SSS.Plugins.OnCreate" PluginTypeName="SSS.Plugins.OnCreate"><SdkMessageId>Create</SdkMessageId><PrimaryEntity>sss_project</PrimaryEntity><Stage>40</Stage></SdkMessageProcessingStep></SdkMessageProcessingSteps>`,
   }),
   [`Workflows/NotifyPM-${FLOW_ID}.json`]: flowJson(["sss_sharedoffice365"]),
+  "PluginAssemblies/SSSPlugins-1A2B/SSSPlugins.dll": new Uint8Array(2048),
   "[Content_Types].xml": "<Types/>",
 });
 
@@ -214,6 +223,27 @@ const solIFiles = (behavior) => ({
 const solI1 = await zip(solIFiles(0));
 const solI2 = await zip(solIFiles(2));
 
+// version-only changes (P2-4a): Main form + view differ only in IntroducedVersion, Info form has a real layout change
+const solVFiles = (version, infoLayout) => ({
+  "solution.xml": solutionXml({ name: "SolV", version, managed: 1, roots: [{ type: 1, schemaName: "sss_v" }] }),
+  "customizations.xml": customizationsXml({
+    entities: `
+    <Entity>
+      <Name LocalizedName="V" OriginalName="V">sss_v</Name>
+      <EntityInfo><entity Name="sss_v"><attributes /></entity></EntityInfo>
+      <FormXml><forms type="main">
+        <systemform><formid>{F1}</formid><IntroducedVersion>${version}</IntroducedVersion><form><tabs /></form><LocalizedNames><LocalizedName description="Main" languagecode="1033" /></LocalizedNames></systemform>
+        <systemform><formid>{F2}</formid><IntroducedVersion>1.0.0.0</IntroducedVersion><form><tabs>${infoLayout}</tabs></form><LocalizedNames><LocalizedName description="Info" languagecode="1033" /></LocalizedNames></systemform>
+      </forms></FormXml>
+      <SavedQueries><savedqueries>
+        <savedquery><savedqueryid>{Q1}</savedqueryid><IntroducedVersion>${version}</IntroducedVersion><fetchxml /><LocalizedNames><LocalizedName description="Active V" languagecode="1033" /></LocalizedNames></savedquery>
+      </savedqueries></SavedQueries>
+    </Entity>`,
+  }),
+});
+const solV1 = await zip(solVFiles("1.0.0.0", "<tab name='a' />"));
+const solV2 = await zip(solVFiles("1.1.0.0", "<tab name='a' /><tab name='b' />"));
+
 // compare filters (X1): SolJ v2 changes one column type, removes a table and adds a 25-column table
 // -> Column category 27 rows (starts closed), Table 2 rows (starts open), root rows hidden by default
 const BIG_COLS = Array.from({ length: 24 }, (_, i) => [`sss_c${String(i).padStart(2, "0")}`, "nvarchar"]);
@@ -256,13 +286,20 @@ const solN = await zip({
   "customizations.xml": customizationsXml({}),
 });
 
-const files = { "SolL.zip": solL, "SolO.zip": solO, "SolM.zip": solM, "SolN.zip": solN, "SolK.zip": solK, "SolA_1_0_0_0.zip": solA1, "SolA_1_1_0_0_managed.zip": solA2, "SolB_2_0_0_0_managed.zip": solB, "SolC_1_0_0_0_managed.zip": solC, "SolD.zip": solD, "SolE.zip": solE, "SolF.zip": solF, "SolF_copy.zip": solF, "SolG.zip": solG, "SolH_1_0.zip": solH1, "SolH_1_1.zip": solH2, "SolI_1.zip": solI1, "SolI_2.zip": solI2, "SolJ_1.zip": solJ1, "SolJ_2.zip": solJ2 };
+const files = { "SolL.zip": solL, "SolO.zip": solO, "SolM.zip": solM, "SolN.zip": solN, "SolK.zip": solK, "SolA_1_0_0_0.zip": solA1, "SolA_1_1_0_0_managed.zip": solA2, "SolB_2_0_0_0_managed.zip": solB, "SolC_1_0_0_0_managed.zip": solC, "SolD.zip": solD, "SolE.zip": solE, "SolF.zip": solF, "SolF_copy.zip": solF, "SolG.zip": solG, "SolH_1_0.zip": solH1, "SolH_1_1.zip": solH2, "SolI_1.zip": solI1, "SolI_2.zip": solI2, "SolJ_1.zip": solJ1, "SolJ_2.zip": solJ2, "SolV_1.zip": solV1, "SolV_2.zip": solV2 };
 for (const [n, b] of Object.entries(files)) writeFileSync(resolve(OUT, n), b);
 
-const { page, assert, finish } = await launchPage(import.meta.url, { width: 1280, height: 900 });
+const { browser, page, errors, assert, finish } = await launchPage(import.meta.url, { width: 1280, height: 900 });
 await page.goto("file://" + TOOL + "/dist/index.html");
 
 assert((await page.textContent("#host-mode")).includes("Standalone"), "standalone mode detected");
+// live mode without a connection: disabled with a hint, offline use unaffected
+await page.waitForFunction(() => document.querySelector("#live-conn")?.textContent === "Not connected");
+assert(
+  (await page.$eval("#live-check", (b) => b.disabled)) && (await page.$eval("#live-load", (b) => b.disabled)) && (await page.$eval("#live-solution", (s) => s.disabled)) && (await page.$eval("#live", (e) => e.classList.contains("is-disabled"))),
+  "live: no connection -> picker and buttons disabled",
+);
+assert((await page.textContent("#live-hint")).includes("Connect to an environment") && (await page.textContent("#live-hint")).includes("Offline analysis needs no connection"), "live: no connection -> hint");
 
 // load A1, A2, B, C
 const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#btn-add")]);
@@ -275,7 +312,10 @@ const inv = await page.textContent("#inv-body");
 assert(inv.includes("SolA") && inv.includes("1.0.0.0") && inv.includes("Unmanaged"), "inventory summary");
 assert(inv.includes("sss_project") && inv.includes("2 columns"), "inventory entity rows");
 assert(inv.includes("Cloud flow") && inv.includes("sss_sharedoffice365"), "flow conn refs parsed");
+assert(inv.includes("trigger: When_a_row_is_added (commondataserviceforapps: SubscribeWebhookTrigger)") && inv.includes("connectors: office365"), "flow trigger + connectors parsed");
 assert(inv.includes("Plugin steps") && inv.includes("Missing dependencies"), "plugins + missing deps sections");
+assert(inv.includes("2.0 KB · SSS.Plugins, Version=1.0.0.0"), "plugin assembly DLL size");
+assert(inv.includes("Account Summary") && inv.includes("account → contact") && inv.includes("1 column maps") && inv.includes("SSS SQL Provider"), "templates, column mappings, data providers listed");
 await page.screenshot({ path: resolve(OUT, "01-inventory-light.png") });
 
 // compare A1 -> A2
@@ -305,6 +345,18 @@ let risk = await page.textContent("#risk-body");
 assert(/\d+ \/ 100/.test(risk), "risk score rendered");
 assert(risk.includes("Unmanaged solution") && risk.includes("System tables included") && risk.includes("connection references not in this solution") && risk.includes("no default and no value"), "risk factors A1");
 const scoreA1 = Number(risk.match(/(\d+) \/ 100/)[1]);
+// weights: unmanaged ×0 drops its 10 pts, saved, "Why?" explains the rule, reset restores
+const scoreNow = async () => Number((await page.textContent("#risk-body .score .num")).match(/\d+/)[0]);
+await page.click('button[popovertarget="why-unmanaged"]');
+assert(await page.isVisible("#why-unmanaged") && (await page.textContent("#why-unmanaged")).includes("10 pts when the solution is unmanaged"), "why popover shows the rule");
+await page.keyboard.press("Escape");
+await page.fill("#w-unmanaged", "0");
+await page.press("#w-unmanaged", "Enter");
+assert((await scoreNow()) === scoreA1 - 10 && (await page.inputValue("#w-unmanaged")) === "0", "weight 0 removes unmanaged points, factor still listed");
+assert((await page.evaluate(() => localStorage.getItem("sss-view:solution-xray"))).includes('"riskWeights":{"unmanaged":0}'), "weights persisted");
+assert(await page.isVisible("#risk-reset"), "reset shown with custom weights");
+await page.click("#risk-reset");
+assert((await scoreNow()) === scoreA1 && !(await page.isVisible("#risk-reset")), "reset restores default weights");
 await page.selectOption("#risk-select", { index: 1 });
 await page.selectOption("#risk-baseline", { index: 1 }); // index 0 = "none"
 risk = await page.textContent("#risk-body");
@@ -524,6 +576,19 @@ cmpI = await page.textContent("#cmp-body");
 assert(cmpI.includes("Root component") && cmpI.includes("sss_only") && (await chipText()) === "+0 ~1 -0" && !(await page.$("#cmp-body .count-caption")), "Clear filters shows the root-component row");
 await page.click("#cmp-hide-root"); // back to the default
 
+// ---- compare: ignore version-only changes in forms / views ----
+await page.reload();
+await addOne("SolV_1.zip", 1);
+await addOne("SolV_2.zip", 2);
+await page.click('.tab[data-tab="compare"]');
+const changedNames = () => page.$$eval("#cmp-body tr.diff-changed .mono", (els) => els.map((e) => e.textContent).join(","));
+assert((await page.$eval("#cmp-ignore-ver", (e) => e.checked)) && (await changedNames()) === "sss_v: Info", "ignore version-only on by default: only the real form change: " + (await changedNames()));
+await page.click("#cmp-ignore-ver");
+assert((await changedNames()) === "sss_v: Info,sss_v: Main,sss_v: Active V", "ignore version-only off: IntroducedVersion-only form + view listed: " + (await changedNames()));
+const [dlv] = await Promise.all([page.waitForEvent("download"), page.click("#cmp-export")]);
+assert(JSON.parse(readFileSync(await dlv.path(), "utf8")).filter.ignoreVersionOnly === false, "export JSON records ignoreVersionOnly");
+await page.click("#cmp-ignore-ver"); // back to the default
+
 // ---- compare filters: change types, name, category folds, export, clear, persistence ----
 await page.reload(); // fresh fold memory
 await addOne("SolJ_1.zip", 1);
@@ -680,8 +745,8 @@ assert((await tableNames()).join() === "abc_thing" && (await invCardOf("Tables")
 await page.uncheck("#inv-hide-sys");
 
 // ---- install order reasons (X8): "(+N)" reveals the full list inline ----
-await addOne("SolM.zip", 3);
-await addOne("SolN.zip", 4);
+await addOne("SolM.zip", 4); // SolA, SolL, SolO already loaded
+await addOne("SolN.zip", 5);
 await page.click('.tab[data-tab="order"]');
 const edgeCell = "#order-body .reasons"; // the only edge: SolM -> SolN
 const reasonCount = () => page.$eval(edgeCell, (el) => el.firstChild.textContent.split("; ").length);
@@ -696,6 +761,106 @@ assert((await reasonCount()) === 7, "reasons: expanded state kept across re-rend
 await page.click(`${edgeCell} .reasons-more`);
 assert((await reasonCount()) === 5 && (await reasonsMore()) === "(+2)", "reasons: 'Show less' folds back to 5");
 
+// ---- post-import tab: importjob.data viewer (offline file + paste; live path below with a mocked host) ----
+const IJ_FIXTURE = resolve(TOOL, "scripts/fixtures/importjob-sola.xml");
+const IJ_XML = readFileSync(IJ_FIXTURE, "utf8");
+await page.click("#btn-clear");
+await addOne("SolA_1_1_0_0_managed.zip", 1);
+await page.click('.tab[data-tab="postimport"]');
+assert(await page.isVisible("#tab-postimport"), "post-import: tab panel shown");
+assert(await page.$eval("#pi-live", (e) => e.hidden), "post-import: live controls hidden without a connection");
+assert((await page.textContent("#pi-body")).includes("No import job log"), "post-import: empty state before a log is loaded");
+assert(await page.$eval("#pi-export", (b) => b.disabled), "post-import: export disabled without a log");
+{
+  const [c] = await Promise.all([page.waitForEvent("filechooser"), page.click("#pi-open")]);
+  await c.setFiles(IJ_FIXTURE);
+}
+await page.waitForFunction(() => document.querySelector("#pi-body")?.textContent?.includes("Import job"));
+let pi = await page.textContent("#pi-body");
+assert(pi.includes("importjob-sola.xml") && pi.includes("SolA Display (SolA)") && pi.includes("1.1.0.0") && pi.includes("Managed"), "post-import: summary from the solution manifest");
+assert(pi.includes("0x80048541"), "post-import: solution-level error code shown");
+assert(pi.includes("2 failed") && pi.includes("3 warnings") && pi.includes("5 succeeded"), "post-import: result totals 2/3/5: " + (await page.textContent(".pi-totals")));
+const piRows = () => page.$$eval("#pi-body .card:last-child tbody tr", (els) => els.map((e) => ({ cls: e.className, cells: [...e.cells].map((c) => c.textContent.trim()) })));
+let rows = await piRows();
+assert(rows.length === 5 && rows.every((r) => /pi-(failure|warning)/.test(r.cls)), "post-import: default shows failures and warnings only (5)");
+assert(rows[0].cls === "pi-failure" && rows[1].cls === "pi-failure" && rows[2].cls === "pi-warning", "post-import: failures first, then warnings");
+const task = rows.find((r) => r.cells[0].startsWith("Task"));
+assert(task && task.cells[1] === "Table" && task.cells[2] === "failure" && task.cells[3] === "0x80044339" && task.cells[4].includes("Cannot add a Relationship"), "post-import: <results>/<result> child parsed: " + JSON.stringify(task?.cells));
+const flow = rows.find((r) => r.cells[0].startsWith("NotifyPM"));
+assert(flow && flow.cells[1] === "Process" && flow.cells[3] === "0x80060467", "post-import: result attributes on the component parsed (workflow by name, guid id): " + JSON.stringify(flow?.cells));
+const acct = rows.find((r) => r.cells[0].startsWith("Account"));
+assert(acct && acct.cells[2] === "warning" && acct.cells[3] === "0x80040203", "post-import: worst of several results wins (account success + warning)");
+const types = await page.$$eval('#pi-body details.card:has(h3:text-is("Results by type")) tbody tr', (els) => els.map((e) => [...e.cells].map((c) => c.textContent)));
+const tableRow = types.find((t) => t[0] === "Table");
+assert(tableRow && tableRow.join("|") === "Table|3|1|1|1", "post-import: per-type counts for tables: " + tableRow);
+assert(types[0][0] === "Process" || types[0][0] === "Table", "post-import: types with failures sort first: " + types.map((t) => t[0]));
+assert(types.some((t) => t[0] === "Node") && types.some((t) => t[0] === "Security role") && types.some((t) => t[0] === "Environment variable"), "post-import: node, role and env var types labelled");
+const codes = await page.$$eval('#pi-body details.card:has(h3:text-is("Top error codes")) tbody tr', (els) => els.map((e) => [...e.cells].map((c) => c.textContent)));
+assert(codes[0]?.[0] === "0x80060467" && codes[0]?.[1] === "2" && codes.length === 4, "post-import: top error code 0x80060467 x2, 4 codes: " + JSON.stringify(codes));
+// link to the loaded zip's inventory (SolA 1.1.0.0 defines sss_task, the flow, the connection reference and the env var; not account)
+const linkOf = (name) =>
+  page.$$eval("#pi-body .card:last-child tbody tr", (els, n) => els.find((e) => e.cells[0].textContent.startsWith(n))?.querySelector(".pi-link")?.title ?? null, name);
+assert((await linkOf("Task"))?.includes("sss_task"), "post-import: failed table links to its inventory entry");
+assert((await linkOf("NotifyPM"))?.includes("NotifyPM"), "post-import: failed flow linked by workflow id");
+assert((await linkOf("Account")) === null, "post-import: no link for a component the zip does not define");
+await page.$$eval("#pi-body .card:last-child tbody tr", (els) => els.find((e) => e.cells[0].textContent.startsWith("Task")).querySelector(".pi-link").click());
+assert((await page.getAttribute('.tab[data-tab="inventory"]', "aria-selected")) === "true" && (await page.inputValue("#inv-q")) === "sss_task", "post-import: link opens Inventory searching the component");
+assert((await page.textContent("#inv-body")).includes("sss_task"), "post-import: inventory shows the linked table");
+await page.fill("#inv-q", "");
+await page.dispatchEvent("#inv-q", "input");
+await page.click('.tab[data-tab="postimport"]');
+// show all + search
+await page.selectOption("#pi-show", "all");
+rows = await piRows();
+assert(rows.length === 10 && rows.at(-1).cls === "pi-success", "post-import: 'All results' shows all 10, successes last");
+await page.fill("#pi-q", "office 365");
+await page.dispatchEvent("#pi-q", "input");
+rows = await piRows();
+assert(rows.length === 1 && rows[0].cells[0].startsWith("Office 365"), "post-import: search filters components");
+// exports honour the filter
+{
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#pi-export")]);
+  const j = JSON.parse(readFileSync(await d.path(), "utf8"));
+  assert(d.suggestedFilename() === "SolA-1.1.0.0.importjob.json", "post-import: JSON file name " + d.suggestedFilename());
+  assert(j.components.length === 1 && j.filter.show === "all" && j.filter.search === "office 365" && j.countsByType.length >= 6 && j.topErrorCodes[0].code === "0x80060467" && j.solution.result === "failure", "post-import: JSON export carries the filter, counts and codes");
+}
+await page.fill("#pi-q", "");
+await page.dispatchEvent("#pi-q", "input");
+await page.selectOption("#pi-show", "problems");
+{
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#pi-export-csv")]);
+  const csvText = readFileSync(await d.path(), "utf8");
+  const lines = csvText.trim().split("\r\n");
+  assert(d.suggestedFilename() === "SolA-1.1.0.0.importjob.csv" && lines[0] === "component,key,type,result,error code,error text" && lines.length === 6, "post-import: CSV header + 5 rows: " + lines.length);
+  assert(lines.some((l) => l.startsWith('Task,sss_task,Table,failure,0x80044339,"Cannot add a Relationship sss_project_sss_task: the referenced column sss_projectid, already exists."')), "post-import: CSV quotes text with commas");
+}
+await page.screenshot({ path: resolve(OUT, "07-postimport.png") });
+// paste: a bad paste keeps the loaded log and shows the error; an Excel-XML log gets a pointed message
+await page.click("#pi-paste-toggle");
+await page.fill("#pi-xml", "<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\"><Worksheet/></Workbook>");
+await page.click("#pi-parse");
+pi = await page.textContent("#pi-body");
+assert(pi.includes("formatted (Excel XML) import log") && pi.includes("SolA Display"), "post-import: Excel-XML log rejected with a clear message, previous log kept");
+await page.fill("#pi-xml", "not xml <");
+await page.click("#pi-parse");
+assert((await page.textContent("#pi-body")).includes("Not valid XML"), "post-import: invalid XML reported");
+const allOk = IJ_XML.replace(/result="(failure|warning)"/g, 'result="success"');
+await page.fill("#pi-xml", allOk);
+await page.click("#pi-parse");
+pi = await page.textContent("#pi-body");
+assert(pi.includes("Pasted XML") && pi.includes("No failures or warnings") && pi.includes("All 10 components succeeded") && !pi.includes("Not valid XML"), "post-import: pasted log replaces the file one; all-success empty state");
+assert(await page.$eval("#pi-paste", (e) => e.hidden), "post-import: paste box closes after a successful read");
+// the two rejected pastes above notify an error (console.error in a plain browser): expected, not a page error
+const expected = errors.filter((e) => /Could not read import job log: Pasted XML/.test(e));
+assert(expected.length === 2 && expected[1].includes("Not valid XML: error on line 1"), "post-import: rejected pastes notify an error: " + expected.join(" | "));
+errors.splice(0, errors.length, ...errors.filter((e) => !expected.includes(e)));
+await page.click('#pi-body .empty-actions button:text-is("Show all")');
+assert((await piRows()).length === 10, "post-import: 'Show all' from the empty state");
+await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+await page.screenshot({ path: resolve(OUT, "08-postimport-dark.png") });
+await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+await page.click('.tab[data-tab="inventory"]');
+
 // ---- debug mode (standalone: no host, the log still records the switch and saves as a download) ----
 await checkDebugLog(page, assert, {
   tool: "solution-xray",
@@ -706,5 +871,196 @@ await checkDebugLog(page, assert, {
     return readFileSync(await dl.path(), "utf8");
   },
 });
+
+// ---- live mode (zip vs environment) against a mocked ToolBox host ----
+// Mock: one connection, getSolutions with internal / msdyn / hidden / managed rows, ExportSolution returning SolA 1.0.0.0
+// unmanaged as base64. `shape` switches the result shape the tool must accept (the real one is UNVERIFIED).
+const LIVE_MOCK = ({ b64 }) => {
+  const m = (window.__mock = { calls: [], notes: [], listeners: [], shape: "plain", conns: [{ id: "c1", name: "Dev", url: "https://dev.crm4.dynamics.com", environment: "Dev" }, null], release: null });
+  const file = { "@odata.context": "https://dev.crm4.dynamics.com/api/data/v9.2/$metadata#Microsoft.Dynamics.CRM.ExportSolutionResponse", ExportSolutionFile: b64 };
+  window.toolboxAPI = {
+    connections: { getConnections: async () => m.conns },
+    utils: { showNotification: async (n) => void m.notes.push(n), getCurrentTheme: async () => "light" },
+    events: { on: (cb) => void m.listeners.push(cb) },
+  };
+  m.emit = (event) => m.listeners.forEach((cb) => cb(null, { event }));
+  const row = (uniquename, ismanaged, extra = {}) => ({ solutionid: uniquename + "-id", uniquename, friendlyname: uniquename + " Display", version: "1.0.0.0", ismanaged, isvisible: true, ...extra });
+  window.dataverseAPI = {
+    getSolutions: async (cols) => {
+      m.calls.push({ op: "getSolutions", cols });
+      return { value: [row("Default", false), row("Active", false), row("System", true), row("msdynce_Sales", true), row("Hidden", false, { isvisible: false }), row("ThirdParty", true), row("SolA", false)] };
+    },
+    execute: async (req) => {
+      m.calls.push({ op: "execute", req });
+      if (m.shape === "slow") await new Promise((r) => (m.release = r));
+      if (m.shape === "bad") return { foo: 1 };
+      if (m.shape === "wrapped") return { data: JSON.stringify(file) };
+      return file;
+    },
+    // dependency lookups: sss_invoice exists, ext_thing answers an empty list, a metadata 404 is read as missing
+    queryData: async (q) => {
+      m.calls.push({ op: "queryData", q });
+      if (q.includes("'sss_invoice'")) return { value: [{ LogicalName: "sss_invoice" }] };
+      if (q.includes("'ext_thing'")) throw new Error("Request failed with status code 404");
+      return { value: [] };
+    },
+  };
+};
+const lpage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+lpage.on("pageerror", (e) => errors.push("live pageerror: " + e.message));
+lpage.on("console", (msg) => {
+  if (msg.type() === "error") errors.push("live console: " + msg.text());
+});
+await lpage.addInitScript(LIVE_MOCK, { b64: Buffer.from(solA1).toString("base64") });
+await lpage.goto("file://" + TOOL + "/dist/index.html");
+await lpage.waitForFunction(() => document.querySelector("#live-conn")?.textContent === "Connected: Dev" && !document.querySelector("#live-solution").disabled);
+assert(true, "live: connection shown");
+const liveOpts = await lpage.$$eval("#live-solution option", (os) => os.map((o) => [o.value, o.disabled]));
+assert(JSON.stringify(liveOpts) === '[["SolA",false],["ThirdParty",true]]', "live: picker hides Default/Active/System/msdyn*/invisible, managed listed disabled: " + JSON.stringify(liveOpts));
+assert((await lpage.$eval("#live-check", (b) => b.disabled)) && (await lpage.textContent("#live-hint")).includes("Add the zip"), "live: check disabled until a zip is loaded");
+const [lch] = await Promise.all([lpage.waitForEvent("filechooser"), lpage.click("#btn-add")]);
+await lch.setFiles([resolve(OUT, "SolA_1_1_0_0_managed.zip")]);
+await lpage.waitForFunction(() => !document.querySelector("#live-check").disabled);
+assert((await lpage.$eval("#live-zip", (s) => s.selectedOptions[0].textContent)).startsWith("SolA Display v1.1.0.0"), "live: zip picker preselects the loaded zip");
+await lpage.click("#live-check");
+await lpage.waitForFunction(() => document.querySelectorAll("#solution-list li:not(.empty)").length === 2 && document.querySelector('.tab[data-tab="compare"]').getAttribute("aria-selected") === "true");
+const lcalls = await lpage.evaluate(() => window.__mock.calls.filter((c) => c.op === "execute"));
+assert(lcalls.length === 1 && JSON.stringify(lcalls[0].req) === '{"operationName":"ExportSolution","operationType":"action","parameters":{"SolutionName":"SolA","Managed":false}}', "live: ExportSolution action request: " + JSON.stringify(lcalls[0]?.req));
+const lside = await lpage.textContent("#solution-list");
+assert(lside.includes("env: Dev") && (await lpage.getAttribute("#solution-list .badge[title='https://dev.crm4.dynamics.com']", "title")) !== null, "live: exported solution tagged in the sidebar");
+assert((await lpage.$eval("#cmp-a", (s) => s.selectedOptions[0].textContent)).includes("env: Dev") && (await lpage.$eval("#cmp-b", (s) => s.selectedOptions[0].textContent)).includes("v1.1.0.0"), "live: Compare A = environment, B = zip");
+const lcmp = await lpage.textContent("#cmp-body");
+assert(lcmp.includes("upgrade") && lcmp.includes("sss_project.sss_budget") && lcmp.includes("sss_task"), "live: compare env -> zip shows the changes");
+const lres = await lpage.textContent("#live-result");
+assert(/over SolA v1\.0\.0\.0 in Dev/.test(lres) && lres.includes("upgrade") && /risk \d+ (Low|Medium|High)/.test(lres), "live: check summary in the panel: " + lres);
+await lpage.click('#live-result button[data-open="risk"]');
+assert((await lpage.$eval("#risk-baseline", (s) => s.selectedOptions[0].textContent)).includes("env: Dev"), "live: Upgrade risk baseline = environment");
+const lrisk = await lpage.textContent("#risk-body");
+assert(lrisk.includes("Columns removed since baseline") && lrisk.includes("Managed / unmanaged mismatch") && lrisk.includes("over SolA 1.0.0.0"), "live: risk scored with the environment as baseline");
+await lpage.screenshot({ path: resolve(OUT, "20-live-check.png") });
+await lpage.click("#live-check");
+await lpage.waitForTimeout(200);
+assert((await lpage.evaluate(() => window.__mock.calls.filter((c) => c.op === "execute").length)) === 1, "live: second check reuses the loaded export");
+
+// missing dependencies resolved against the environment (Inventory card, read-only lookups)
+const [dch] = await Promise.all([lpage.waitForEvent("filechooser"), lpage.click("#btn-add")]);
+await dch.setFiles([resolve(OUT, "SolC_1_0_0_0_managed.zip")]);
+await lpage.click('.tab[data-tab="inventory"]');
+await lpage.evaluate(() => {
+  const sel = document.querySelector("#inv-select");
+  sel.value = [...sel.options].find((o) => o.textContent.startsWith("SolC")).value;
+  sel.dispatchEvent(new Event("change"));
+});
+await lpage.evaluate(() => (document.querySelector("#inv-deps-check").closest("details").open = true));
+await lpage.click("#inv-deps-check");
+await lpage.waitForFunction(() => document.querySelector("#inv-deps-status")?.textContent.includes("missing here,"));
+const dstat = await lpage.textContent("#inv-deps-status");
+const drows = await lpage.$$eval("#inv-body table", (ts) => [...ts].find((t) => t.textContent.includes("Needed by")).innerText);
+assert(dstat.startsWith("1 missing here, 1 present") && /sss_invoice[^\n]*present/.test(drows) && /ext_thing[^\n]*missing here/.test(drows), "live deps: present / missing here per row: " + dstat);
+const dq = await lpage.evaluate(() => window.__mock.calls.filter((c) => c.op === "queryData").map((c) => c.q));
+assert(dq.length === 2 && dq.every((q) => q.startsWith("EntityDefinitions?$select=LogicalName&$filter=LogicalName eq '")), "live deps: one EntityDefinitions lookup per required table: " + JSON.stringify(dq));
+await lpage.click('button[aria-label="Remove SolC"]');
+
+// wrapped JSON-text result + managed export, through "Load only" and the debug log
+await checkDebugLog(lpage, assert, {
+  tool: "solution-xray",
+  act: async () => {
+    await lpage.evaluate(() => (window.__mock.shape = "wrapped"));
+    await lpage.check("#live-managed");
+    await lpage.click("#live-load");
+    await lpage.waitForFunction(() => document.querySelectorAll("#solution-list li:not(.empty)").length === 3);
+  },
+  readSaved: async (click) => {
+    const [dl] = await Promise.all([lpage.waitForEvent("download"), click()]);
+    return readFileSync(await dl.path(), "utf8");
+  },
+  expect: [
+    [/dataverseAPI\.execute .*"ExportSolution"/, "records the ExportSolution call"],
+    [/\[live\] ExportSolution result shape "\{data: string\(\d+\)\}"/, "records the result shape (no data)"],
+    [/\[live\] ExportSolutionFile decoded: \d+ bytes/, "records the decoded size"],
+  ],
+});
+const lmanaged = await lpage.evaluate(() => window.__mock.calls.filter((c) => c.op === "execute").at(-1).req.parameters);
+assert(lmanaged.Managed === true, "live: 'Export as managed' sends Managed: true");
+await lpage.uncheck("#live-managed");
+
+// cancel: busy state with spinner, buttons disabled, late result discarded
+await lpage.click("#btn-clear");
+await lpage.evaluate(() => (window.__mock.shape = "slow"));
+await lpage.click("#live-load");
+await lpage.waitForSelector("#live-busy:not([hidden])");
+assert((await lpage.textContent("#live-busy-text")).startsWith("Exporting SolA") && (await lpage.$eval("#live-load", (b) => b.disabled)) && (await lpage.$("#live-busy .spinner")) !== null, "live: spinner + elapsed time while exporting, buttons disabled");
+await lpage.click("#live-cancel");
+assert((await lpage.$eval("#live-busy", (e) => e.hidden)) && !(await lpage.$eval("#live-load", (b) => b.disabled)), "live: cancel restores the panel at once");
+await lpage.evaluate(() => window.__mock.release());
+await lpage.waitForTimeout(300);
+assert((await lpage.$$("#solution-list li:not(.empty)")).length === 0, "live: result arriving after cancel is discarded");
+
+// unknown result shape: clear error, nothing added
+await lpage.evaluate(() => (window.__mock.shape = "bad"));
+await lpage.click("#live-load");
+await lpage.waitForFunction(() => window.__mock.notes.some((n) => n.title === "Export failed"));
+const lbad = await lpage.evaluate(() => window.__mock.notes.find((n) => n.title === "Export failed").body);
+assert(lbad.includes("no ExportSolutionFile") && lbad.includes("{foo: number}") && (await lpage.$$("#solution-list li:not(.empty)")).length === 0, "live: unknown result shape -> error with the shape, nothing loaded: " + lbad);
+assert((await lpage.evaluate(() => window.__mock.calls.filter((c) => c.op === "execute").length)) === 4 && (await lpage.evaluate(() => window.__mock.calls.every((c) => c.op === "getSolutions" || c.op === "queryData" || c.req.operationName === "ExportSolution"))), "live: only getSolutions, ExportSolution and read-only queries are called");
+
+// disconnect: back to the disabled state
+await lpage.evaluate(() => {
+  window.__mock.conns = [null, null];
+  window.__mock.emit("connection:updated");
+});
+await lpage.waitForFunction(() => document.querySelector("#live-conn")?.textContent === "Not connected");
+assert((await lpage.$eval("#live-check", (b) => b.disabled)) && (await lpage.textContent("#live-hint")).includes("Connect to an environment"), "live: disconnect disables the panel");
+await lpage.close();
+
+// ---- post-import live path: mocked host with one connection; only the read-only importjobs query may be sent ----
+{
+  const IJ = readFileSync(resolve(TOOL, "scripts/fixtures/importjob-sola.xml"), "utf8");
+  const live = await launchPage(import.meta.url, {
+    width: 1280,
+    height: 900,
+    initScript: () => {
+      window.__calls = [];
+      const conn = { id: "c1", name: "Dev", url: "https://dev.example.test", environment: "Dev", isActive: true };
+      window.toolboxAPI = { connections: { getConnections: async () => [conn, null] }, events: { on: () => {} }, utils: {} };
+      const deny = (op) => async () => {
+        window.__calls.push(op);
+        throw new Error("mock: write " + op);
+      };
+      window.dataverseAPI = {
+        queryData: async (q) => {
+          window.__calls.push("queryData " + q);
+          return {
+            value: [
+              { importjobid: "11111111-0000-4000-8000-000000000001", solutionname: "SolA", progress: 100, completedon: "2026-11-17T10:27:21Z", data: window.__ijxml },
+              { importjobid: "11111111-0000-4000-8000-000000000002", solutionname: "SolB", progress: 12.5, completedon: null, data: null },
+            ],
+          };
+        },
+        create: deny("create"), update: deny("update"), delete: deny("delete"), execute: deny("execute"), publishCustomizations: deny("publishCustomizations"),
+      };
+    },
+  });
+  const lp = live.page;
+  const la = live.assert;
+  // registered after launchPage's initScript; both run before page scripts, queryData reads it at call time
+  await lp.addInitScript((x) => (window.__ijxml = x), IJ);
+  await lp.goto("file://" + TOOL + "/dist/index.html");
+  await lp.click('.tab[data-tab="postimport"]');
+  await lp.waitForFunction(() => !document.querySelector("#pi-live").hidden);
+  la(true, "post-import live: controls shown with a connection");
+  await lp.click("#pi-live-load");
+  await lp.waitForFunction(() => document.querySelectorAll("#pi-jobs option").length === 3);
+  const opts = await lp.$$eval("#pi-jobs option", (os) => os.map((o) => o.textContent));
+  la(opts[1].includes("SolA") && opts[1].includes("2026-11-17 10:27:21") && opts[1].includes("100%") && opts[2].includes("not completed") && opts[2].includes("13%"), "post-import live: jobs listed with name, completion, progress: " + opts.join(" | "));
+  await lp.selectOption("#pi-jobs", "0");
+  await lp.waitForFunction(() => document.querySelector("#pi-body")?.textContent?.includes("2 failed"));
+  la((await lp.textContent("#pi-body")).includes("Import job SolA (11111111-0000-4000-8000-000000000001)"), "post-import live: picked job parsed through the same parser");
+  await lp.selectOption("#pi-jobs", "1");
+  la((await lp.textContent("#pi-body")).includes("has no log data yet"), "post-import live: job without data explained");
+  const calls = await lp.evaluate(() => window.__calls);
+  la(calls.length === 1 && calls[0] === "queryData importjobs?$select=importjobid,solutionname,progress,completedon,data&$orderby=createdon desc&$top=20", "post-import live: exactly one read-only importjobs query, no writes: " + JSON.stringify(calls));
+  await live.finish();
+}
 
 await finish();
