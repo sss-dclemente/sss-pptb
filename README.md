@@ -18,7 +18,7 @@ Every tool is on npm, listed in the ToolBox marketplace or not. Needs ToolBox 1.
 
 To update, install the new version the same way.
 
-Docs: [PPTB research notes](docs/PPTB-NOTES.md) · [port plan](docs/PORT-PLAN.md) · [backlog](docs/BACKLOG.md) · [matrix plan](docs/ENVVAR-MATRIX-PLAN.md) · [PP API spike](docs/PP-API-SPIKE.md) · [D365 apps plan](docs/D365-APPS-PLAN.md) · [usability audit](docs/USABILITY-AUDIT.md) · [release checklist](docs/RELEASE.md) · [screenshot shot list](docs/SCREENSHOTS.md) · [tool ideas](pptb-tool-ideas.md)
+Docs: [PPTB research notes](docs/PPTB-NOTES.md) · [port plan](docs/PORT-PLAN.md) · [backlog](docs/BACKLOG.md) · [matrix plan](docs/ENVVAR-MATRIX-PLAN.md) · [PP API spike](docs/PP-API-SPIKE.md) · [D365 apps plan](docs/D365-APPS-PLAN.md) · [usability audit](docs/USABILITY-AUDIT.md) · [release checklist](docs/RELEASE.md) · [adoption](docs/ADOPTION.md) · [screenshot shot list](docs/SCREENSHOTS.md) · [tool ideas](pptb-tool-ideas.md)
 
 Each tool is a self-contained npm package under `tools/`; `tools/_shared/` holds the host adapter, debug log, DOM helpers and design tokens they import by relative path (bundled by Vite, so published packages stay self-contained). Build with `npm install && npm run build` inside the tool folder; load in ToolBox via Debug → Load Local Tool.
 

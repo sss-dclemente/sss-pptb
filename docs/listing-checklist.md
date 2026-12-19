@@ -60,7 +60,7 @@ Pedido à parte, em My Tools → Get Verified, 1–2 semanas ([PPTB-NOTES.md](PP
 | Ícone SVG em `dist/` | |
 | `version` ≥ 1.0.0 | O intake aceita 0.x; o badge não |
 | Saúde de bugs | menos de 5 issues abertas; resposta em ≤ 10 dias |
-| 2 de 3 métricas de uso | MAU ≥ 10, downloads ≥ 50, ≥ 1 review com nota ≥ 3. Dispensáveis |
+| 2 de 3 métricas de uso | MAU ≥ 10, downloads ≥ 50, ≥ 1 review com nota ≥ 3. Dispensáveis. Leitura pública, sem telemetria, em [ADOPTION.md](ADOPTION.md) |
 
 ### Prazo que esconde as ferramentas (2027-01-31)
 
@@ -135,4 +135,4 @@ Categorias: Environments, Comparisons, Solutions ([RELEASE.md](RELEASE.md) §7).
 
 1. **Owner, remoção (2026-11-18).** `npm deprecate` de access-checker, dependency-cleaner, offboarding-wizard e audit-matrix; retirar em powerplatformtoolbox.com as submissões pendentes de Access Checker, Dependency Cleaner e Audit Config Matrix.
 2. **Owner, listagem.** D365 Apps (já revista): fechar o teste aberto, responder à revisão. XRay e EnvVar estão listadas; EnvVar não tem capturas, XRay não tem o par escuro nem a ordem de instalação.
-3. **Verified, quando a listagem existir.** As três já em ≥ 1.0.0: o pedido em My Tools → Get Verified depende das capturas, do teste declarado e de 2 das 3 métricas — ou do pedido de dispensa. O backlog usa 10 MAU como marca.
+3. **Verified, quando a listagem existir.** As três já em ≥ 1.0.0: o pedido em My Tools → Get Verified depende das capturas, do teste declarado e de 2 das 3 métricas — ou do pedido de dispensa. O backlog usa 10 MAU como marca. A leitura de 2026-10-13 em [ADOPTION.md](ADOPTION.md) é anterior à remoção de 2026-11-18: XRay tinha 2 MAU e EnvVar 1 MAU com 55 downloads; nenhuma chegava a 2 de 3.
